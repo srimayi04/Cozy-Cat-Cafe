@@ -1,0 +1,1631 @@
+<!--
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>☕ Cozy Cat Cafe</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:#1a0e08;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:100vh; overflow:hidden;
+    font-family:'Courier New', monospace;
+  }
+  canvas { display:block; image-rendering:pixelated; cursor:default; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+
+// Scale to fit screen nicely
+const SCALE = Math.floor(Math.min(window.innerWidth/900, window.innerHeight/600));
+const W = 900, H = 600;
+canvas.width  = W;
+canvas.height = H;
+canvas.style.width  = W*SCALE + 'px';
+canvas.style.height = H*SCALE + 'px';
+
+// ── PALETTE ──────────────────────────────────────────────────────────────────
+const C = {
+  bg:        '#2a1810', brick:    '#6a3a20', brick2:   '#5a2e14',
+  counter:   '#5a3820', wood:     '#7a4a28', woodDark: '#4a2810',
+  warmYel:   '#e8b050', warmOra:  '#c07030', cream:    '#ebe0b0',
+  steam:     '#c8bca0', green:    '#6a9048', matcha:   '#88a850',
+  sky:       '#a8c0c8', textL:    '#f0dcc0', textD:    '#3c2310',
+  red:       '#b84040', uiBg:     '#1e1208', gold:     '#d4a838',
+  shadow:    '#120a04', white:    '#f0ead8', grey:     '#786450',
+  btn:       '#5a3818', btnH:     '#8a5828', skin:     '#f0c090',
+  btnBorder: '#d4a838',
+};
+
+function hex(h){ return h; }
+
+// ── PIXEL FONT (draw text with canvas) ───────────────────────────────────────
+function txt(text, x, y, color, size=14, align='left') {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.font = `bold ${size}px "Courier New", monospace`;
+  ctx.textAlign = align;
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+// ── LEVEL CONFIG ─────────────────────────────────────────────────────────────
+const LEVELS = [
+  { need:5,  time:30, drinks:3 },
+  { need:7,  time:35, drinks:4 },
+  { need:10, time:40, drinks:5 },
+  { need:12, time:45, drinks:6 },
+  { need:15, time:50, drinks:7 },
+];
+
+const ALL_DRINKS = [
+  { name:'Espresso',   key:'1', color:'#503010', foam:'#c08060', icon:'esp' },
+  { name:'Latte',      key:'2', color:'#b89060', foam:'#e8d8b0', icon:'lat' },
+  { name:'Cappuccino', key:'3', color:'#a07050', foam:'#f0e8d0', icon:'cap' },
+  { name:'Matcha',     key:'4', color:'#6a9848', foam:'#c8e098', icon:'mat' },
+  { name:'Iced Latte', key:'5', color:'#a0b8c0', foam:'#e0eef0', icon:'ice' },
+  { name:'Mocha',      key:'6', color:'#402818', foam:'#c09060', icon:'moc' },
+  { name:'Cold Brew',  key:'7', color:'#281408', foam:'#806040', icon:'col' },
+];
+
+const CAT_PALETTES = [
+  ['#c8b498','#a08868','#785840'],  // tabby
+  ['#505058','#3c3c48','#282830'],  // grey
+  ['#dcc898','#b8a070','#907848'],  // cream
+  ['#282018','#1e1810','#141008'],  // dark
+  ['#c8a082','#a07858','#785030'],  // ginger
+];
+
+// ── BACKGROUND (drawn once to offscreen canvas) ───────────────────────────────
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = W; bgCanvas.height = H;
+const bg = bgCanvas.getContext('2d');
+
+function drawBg() {
+  // Brick wall
+  bg.fillStyle = C.brick;
+  bg.fillRect(0, 0, W, H);
+  for (let row=0; row<Math.ceil(H/18)+1; row++) {
+    const off = (row%2)*26;
+    for (let col=-1; col<Math.ceil(W/52)+2; col++) {
+      const bx = col*52+off, by = row*18;
+      bg.fillStyle = C.brick2;
+      bg.fillRect(bx+1, by+1, 48, 14);
+      bg.strokeStyle = '#3a1e0a';
+      bg.lineWidth = 1;
+      bg.strokeRect(bx+1, by+1, 48, 14);
+    }
+  }
+
+  // Hanging lamps
+  [160,340,520,700,860].forEach(lx => {
+    bg.fillStyle = C.woodDark;
+    bg.fillRect(lx-2, 0, 4, 55);
+    bg.fillStyle = '#303038';
+    bg.beginPath(); bg.moveTo(lx-22,55); bg.lineTo(lx+22,55); bg.lineTo(lx+14,82); bg.lineTo(lx-14,82); bg.closePath(); bg.fill();
+    // Glow
+    const g = bg.createRadialGradient(lx,78,2,lx,78,50);
+    g.addColorStop(0,'rgba(230,175,80,0.5)'); g.addColorStop(1,'rgba(230,175,80,0)');
+    bg.fillStyle = g;
+    bg.fillRect(lx-50,50,100,80);
+    bg.fillStyle = C.warmYel;
+    bg.beginPath(); bg.ellipse(lx,78,12,7,0,0,Math.PI*2); bg.fill();
+  });
+
+  // Counter
+  bg.fillStyle = C.wood;
+  bg.fillRect(0, 435, W, 165);
+  bg.fillStyle = C.woodDark;
+  bg.fillRect(0, 435, W, 10);
+  bg.fillStyle = '#3a2010';
+  bg.fillRect(0, 443, W, 3);
+
+  // Coffee sign
+  bg.fillStyle = C.woodDark;
+  roundRect(bg, 25, 28, 170, 100, 6, C.woodDark, C.wood, 3);
+  txt('☕ COFFEE', 60, 92, C.warmYel, 20);
+
+  // Cup shelf
+  bg.fillStyle = C.wood;
+  bg.fillRect(W-210,118,195,12);
+  bg.fillStyle = C.woodDark;
+  bg.fillRect(W-210,130,195,4);
+  for (let i=0;i<4;i++) {
+    const cx=W-198+i*46;
+    roundRect(bg, cx, 96, 28, 24, 3, C.cream, '#a08060', 1);
+    bg.fillStyle = C.wood;
+    bg.fillRect(cx, 118, 28, 4);
+    roundRect(bg, cx+22, 104, 10, 10, 2, C.wood, 0);
+  }
+
+  // Espresso machine
+  const mx = W/2+60;
+  roundRect(bg, mx, 340, 130, 95, 8, '#383840', '#505058', 2);
+  roundRect(bg, mx+6, 348, 118, 48, 5, '#484850', 0);
+  bg.fillStyle = '#282830'; bg.fillRect(mx+12,396,106,14); // drip tray
+  roundRect(bg, mx+18, 354, 26, 26, 4, '#505058', '#686870', 1);
+  roundRect(bg, mx+62, 354, 26, 26, 4, '#505058', '#686870', 1);
+  bg.fillStyle = C.warmYel;
+  bg.beginPath(); bg.arc(mx+48,364,7,0,Math.PI*2); bg.fill();
+
+  // Bottles
+  [[C.wood,'#c08040'],[C.woodDark,'#906030'],['#4a5028','#708040']].forEach(([bc,tc],i) => {
+    const bx=W-78+i*24;
+    roundRect(bg, bx, 368, 16, 64, 4, bc, C.woodDark, 1);
+    roundRect(bg, bx+4, 360, 8, 12, 2, tc, 0);
+  });
+
+  // Stool
+  roundRect(bg, 45, 405, 70, 14, 4, C.wood, C.woodDark, 1);
+  bg.fillStyle = C.woodDark;
+  bg.fillRect(55,419,10,35); bg.fillRect(95,419,10,35);
+}
+
+function roundRect(ctx2, x,y,w,h,r, fill, stroke, sw=0) {
+  ctx2.beginPath();
+  ctx2.moveTo(x+r,y); ctx2.lineTo(x+w-r,y);
+  ctx2.arcTo(x+w,y,x+w,y+r,r); ctx2.lineTo(x+w,y+h-r);
+  ctx2.arcTo(x+w,y+h,x+w-r,y+h,r); ctx2.lineTo(x+r,y+h);
+  ctx2.arcTo(x,y+h,x,y+h-r,r); ctx2.lineTo(x,y+r);
+  ctx2.arcTo(x,y,x+r,y,r); ctx2.closePath();
+  if (fill)  { ctx2.fillStyle=fill; ctx2.fill(); }
+  if (stroke && sw){ ctx2.strokeStyle=stroke; ctx2.lineWidth=sw; ctx2.stroke(); }
+}
+
+drawBg();
+
+// ── DRINK ICON DRAWING ────────────────────────────────────────────────────────
+function drawDrinkIcon(cx, cy, icon, size=28) {
+  const h = size, w = size*0.75;
+  const x = cx-w/2, y = cy-h/2;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  if (icon==='esp') {
+    // Small espresso
+    roundRect(ctx, x+w*0.1,y+h*0.45, w*0.8,h*0.55, 3, '#7a5030', C.woodDark, 1);
+    ctx.fillStyle='#503010'; ctx.fillRect(x+w*0.15,y+h*0.2,w*0.7,h*0.28);
+    ctx.fillStyle='#c09070'; ctx.fillRect(x+w*0.2,y+h*0.18,w*0.6,h*0.08);
+    // Handle
+    ctx.strokeStyle='#7a5030'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(x+w*0.9,y+h*0.55,h*0.12,Math.PI*0.3,Math.PI*1.7); ctx.stroke();
+    // Steam
+    ctx.strokeStyle='rgba(200,185,160,0.6)'; ctx.lineWidth=1.5;
+    for(let i=0;i<2;i++){
+      ctx.beginPath(); ctx.moveTo(cx-4+i*6,y+h*0.15);
+      ctx.quadraticCurveTo(cx-6+i*6,y+h*0.05,cx-2+i*6,y); ctx.stroke();
+    }
+  } else if (icon==='lat') {
+    roundRect(ctx, x+w*0.05,y+h*0.35, w*0.9,h*0.65, 3, '#8a6040', C.woodDark, 1);
+    ctx.fillStyle='#b89060'; ctx.fillRect(x+w*0.12,y+h*0.1,w*0.76,h*0.28);
+    ctx.fillStyle='#e8d8b0'; ctx.fillRect(x+w*0.15,y+h*0.08,w*0.7,h*0.1);
+    ctx.strokeStyle='#8a6040'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(x+w*0.92,y+h*0.58,h*0.14,Math.PI*0.3,Math.PI*1.7); ctx.stroke();
+    ctx.strokeStyle='rgba(200,185,160,0.5)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(cx,y+h*0.06); ctx.quadraticCurveTo(cx-5,y,cx,y-h*0.08); ctx.stroke();
+  } else if (icon==='cap') {
+    roundRect(ctx, x+w*0.05,y+h*0.35, w*0.9,h*0.65, 3, '#7a5030', C.woodDark, 1);
+    ctx.fillStyle='#a07050'; ctx.fillRect(x+w*0.12,y+h*0.12,w*0.76,h*0.26);
+    // Foam dome
+    ctx.fillStyle='#f0e8d0';
+    ctx.beginPath(); ctx.ellipse(cx,y+h*0.14,w*0.36,h*0.1,0,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='rgba(200,185,160,0.5)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(cx-3,y+h*0.04); ctx.quadraticCurveTo(cx-7,y-h*0.04,cx-3,y-h*0.1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx+3,y+h*0.04); ctx.quadraticCurveTo(cx+7,y-h*0.04,cx+3,y-h*0.1); ctx.stroke();
+  } else if (icon==='mat') {
+    roundRect(ctx, x+w*0.05,y+h*0.35, w*0.9,h*0.65, 3, '#5a7830', C.woodDark, 1);
+    ctx.fillStyle='#6a9848'; ctx.fillRect(x+w*0.12,y+h*0.1,w*0.76,h*0.28);
+    ctx.fillStyle='#c8e098'; ctx.fillRect(x+w*0.15,y+h*0.08,w*0.7,h*0.08);
+    ctx.strokeStyle='rgba(180,210,140,0.5)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(cx,y+h*0.06); ctx.quadraticCurveTo(cx-4,y,cx,y-h*0.08); ctx.stroke();
+  } else if (icon==='ice') {
+    roundRect(ctx, x+w*0.08,y+h*0.25, w*0.84,h*0.75, 2, '#708898', C.woodDark, 1);
+    ctx.fillStyle='#a8c8d0'; ctx.fillRect(x+w*0.15,y+h*0.02,w*0.7,h*0.26);
+    // Ice cubes
+    [[-8,-4],[0,-6],[6,-2]].forEach(([ox,oy])=>{
+      roundRect(ctx, cx+ox,y+h*0.07+oy,8,8,1,'rgba(220,240,248,0.8)','#a0c0c8',1);
+    });
+    ctx.fillStyle='rgba(168,200,208,0.4)'; ctx.fillRect(x+w*0.15,y+h*0.26,w*0.7,h*0.04);
+  } else if (icon==='moc') {
+    roundRect(ctx, x+w*0.05,y+h*0.35, w*0.9,h*0.65, 3, '#3a2010', C.woodDark, 1);
+    ctx.fillStyle='#281408'; ctx.fillRect(x+w*0.12,y+h*0.1,w*0.76,h*0.28);
+    ctx.fillStyle='#c09060'; ctx.fillRect(x+w*0.15,y+h*0.08,w*0.7,h*0.08);
+    ctx.strokeStyle='#3a2010'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(x+w*0.92,y+h*0.58,h*0.14,Math.PI*0.3,Math.PI*1.7); ctx.stroke();
+    ctx.strokeStyle='rgba(200,185,160,0.5)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(cx,y+h*0.06); ctx.quadraticCurveTo(cx-5,y,cx,y-h*0.08); ctx.stroke();
+  } else if (icon==='col') {
+    roundRect(ctx, x+w*0.1,y+h*0.2, w*0.8,h*0.8, 2, '#201008', C.woodDark, 1);
+    ctx.fillStyle='#180c04'; ctx.fillRect(x+w*0.17,y+h*0.02,w*0.66,h*0.2);
+    [[-6,2],[2,4],[-2,8]].forEach(([ox,oy])=>{
+      roundRect(ctx, cx+ox,y+h*0.06+oy,6,6,1,'rgba(100,160,180,0.7)','#5090a8',1);
+    });
+    ctx.fillStyle='rgba(30,18,8,0.5)'; ctx.fillRect(x+w*0.17,y+h*0.2,w*0.66,h*0.04);
+  }
+  ctx.restore();
+}
+
+// ── PIXEL CAT ─────────────────────────────────────────────────────────────────
+function drawCat(x, y, palette, mood='wait', S=3) {
+  const [c1,c2,c3] = palette;
+  function r(rx,ry,rw,rh,col){ ctx.fillStyle=col; ctx.fillRect(x+rx*S,y+ry*S,rw*S,rh*S); }
+
+  r(2,6,8,7,c1);     // body
+  r(1,1,10,7,c1);    // head
+  r(1,0,2,2,c1); r(9,0,2,2,c1); // ears outer
+  r(2,0,1,1,c2); r(9,0,1,1,c2); // ears inner
+  r(3,3,2,2,c2); r(7,3,2,2,c2); // eye bg
+  r(3,3,2,2,'#201408'); r(7,3,2,2,'#201408'); // pupils
+  r(4,3,1,1,'#70a050'); r(8,3,1,1,'#70a050'); // iris shine
+  r(5,5,2,1,'#d08080'); // nose
+  if (mood==='happy'){ r(4,6,1,1,c3); r(7,6,1,1,c3); r(5,6,2,1,c2); }
+  else if (mood==='sad'){ r(4,7,1,1,c3); r(7,7,1,1,c3); }
+  else { r(4,6,4,1,c3); }
+  r(10,9,2,1,c1); r(11,8,1,1,c1); r(12,7,1,2,c1); // tail
+  r(2,12,2,2,c2); r(8,12,2,2,c2); // paws
+  r(4,8,4,4,c2);  // belly
+
+  // Whiskers
+  ctx.strokeStyle=c2; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(x+2*S,y+5.5*S); ctx.lineTo(x-1*S,y+5*S); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+2*S,y+6.5*S); ctx.lineTo(x-1*S,y+7*S); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+10*S,y+5.5*S); ctx.lineTo(x+13*S,y+5*S); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+10*S,y+6.5*S); ctx.lineTo(x+13*S,y+7*S); ctx.stroke();
+}
+
+function drawBubble(x, y, drinkName, timeLeft, patience) {
+  const bw=118, bh=50, bx=x-14, by=y-bh-10;
+  // Shadow
+  ctx.fillStyle='rgba(0,0,0,0.4)';
+  roundRect(ctx, bx+3,by+3,bw,bh,7,'rgba(0,0,0,0.4)',0);
+  roundRect(ctx, bx,by,bw,bh,7,C.cream,C.wood,2);
+  // Tail
+  ctx.fillStyle=C.cream;
+  ctx.beginPath(); ctx.moveTo(bx+16,by+bh); ctx.lineTo(bx+30,by+bh); ctx.lineTo(bx+12,by+bh+9); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle=C.wood; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(bx+16,by+bh); ctx.lineTo(bx+12,by+bh+9); ctx.stroke();
+
+  txt(drinkName, bx+9, by+17, C.textD, 12);
+  const bw2=bw-16, bar_x=bx+8, bar_y=by+24;
+  ctx.fillStyle=C.woodDark;
+  roundRect(ctx, bar_x,bar_y,bw2,9,3,C.woodDark,0);
+  const ratio=Math.max(0,patience);
+  const col=ratio>0.5?'#64b450':ratio>0.25?'#d09628':C.red;
+  if(ratio>0) roundRect(ctx, bar_x,bar_y,Math.round(bw2*ratio),9,3,col,0);
+  txt(`${Math.ceil(timeLeft)}s`, bx+9, by+44, C.textD, 11);
+}
+
+// ── PARTICLES ─────────────────────────────────────────────────────────────────
+let particles = [];
+function spawnParticles(x,y) {
+  const emojis = ['☕','✨','⭐','💛','🍵'];
+  for(let i=0;i<6;i++) particles.push({
+    x, y, vx: (Math.random()-0.5)*3, vy: Math.random()*-4-1,
+    life:1, color:[C.warmYel,C.cream,C.matcha,C.sky][Math.floor(Math.random()*4)],
+    size: Math.random()*6+3
+  });
+}
+function updateParticles(dt) {
+  particles.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; p.vy+=6*dt; p.life-=dt*1.8; });
+  particles=particles.filter(p=>p.life>0);
+}
+function drawParticles() {
+  particles.forEach(p=>{
+    ctx.globalAlpha=Math.max(0,p.life);
+    ctx.fillStyle=p.color;
+    ctx.fillRect(p.x,p.y,p.size,p.size);
+  });
+  ctx.globalAlpha=1;
+}
+
+// ── CUSTOMER ──────────────────────────────────────────────────────────────────
+const SLOTS = [70,190,320,450,575,700,820];
+const PATIENCE_BASE = 14;
+
+class Customer {
+  constructor(slot, drink, levelIdx) {
+    this.slot    = slot;
+    this.x       = SLOTS[slot];
+    this.y       = 292;
+    this.drink   = drink;
+    this.pMax    = Math.max(6, PATIENCE_BASE - levelIdx*1.2);
+    this.patience= this.pMax;
+    this.served  = false;
+    this.leaving = false;
+    this.mood    = 'wait';
+    this.palette = CAT_PALETTES[Math.floor(Math.random()*CAT_PALETTES.length)];
+    this.bob     = Math.random()*Math.PI*2;
+    this.alpha   = 0; // fade in
+  }
+  update(dt) {
+    this.alpha = Math.min(1, this.alpha+dt*3);
+    if (this.served||this.leaving) return;
+    this.patience -= dt;
+    this.bob += dt*1.8;
+    if (this.patience<=0){ this.leaving=true; this.mood='sad'; }
+  }
+  draw() {
+    ctx.globalAlpha = this.alpha;
+    const dy = this.y + Math.round(Math.sin(this.bob)*3);
+    if (!this.served && !this.leaving) {
+      const ratio = this.patience/this.pMax;
+      if (ratio<0.3) this.mood='sad'; else this.mood='wait';
+      drawBubble(this.x, dy-8, this.drink.name, this.patience, ratio);
+    }
+    drawCat(this.x-20, dy, this.palette, this.mood, 3);
+    ctx.globalAlpha=1;
+  }
+}
+
+// ── GAME STATE ────────────────────────────────────────────────────────────────
+let state       = 'menu';
+let levelIdx    = 0;
+let timeLeft, served, customers, spawnTimer, spawnInterval, totalSpawned;
+let making=null, makeTimer=0;
+let msg='', msgTimer=0;
+let drinks=[];
+let need, timeLim;
+
+function initLevel() {
+  const cfg   = LEVELS[levelIdx];
+  need        = cfg.need;
+  timeLim     = cfg.time;
+  drinks      = ALL_DRINKS.slice(0, cfg.drinks);
+  timeLeft    = timeLim;
+  served      = 0;
+  customers   = [];
+  spawnTimer  = 0;
+  spawnInterval = timeLim / (need * 1.5);
+  totalSpawned= 0;
+  making      = null;
+  makeTimer   = 0;
+  msg=''; msgTimer=0;
+  particles   = [];
+}
+
+function freeSlot() {
+  const used = new Set(customers.filter(c=>!c.served&&!c.leaving).map(c=>c.slot));
+  const all  = [...Array(Math.min(need,7)).keys()];
+  const free = all.filter(s=>!used.has(s));
+  return free.length ? free[Math.floor(Math.random()*free.length)] : null;
+}
+
+function spawnCustomer() {
+  if (totalSpawned>=need) return;
+  const slot=freeSlot(); if(slot===null) return;
+  const drink=drinks[Math.floor(Math.random()*drinks.length)];
+  customers.push(new Customer(slot, drink, levelIdx));
+  totalSpawned++;
+}
+
+function startMake(drink) {
+  if (making) return;
+  making=drink; makeTimer=0;
+  msg=`Brewing ${drink.name}...`; msgTimer=drink.brewTime||3;
+}
+
+function serveDrink() {
+  if (!making) return;
+  const brewTime = making.brewTime || 3;
+  if (makeTimer < brewTime) { msg='Not ready yet!'; msgTimer=1.5; return; }
+  for (const c of customers) {
+    if (!c.served&&!c.leaving&&c.drink.name===making.name) {
+      c.served=true; c.mood='happy'; served++;
+      spawnParticles(c.x, c.y);
+      msg=`✓ ${making.name} served!`; msgTimer=2;
+      making=null; makeTimer=0; return;
+    }
+  }
+  msg='No one wants that now!'; msgTimer=1.5;
+  making=null; makeTimer=0;
+}
+
+// ── BUTTON LAYOUT ─────────────────────────────────────────────────────────────
+const BTN_Y  = H-92;
+const BTN_W  = 108, BTN_H=58;
+const SRV_W  = 110, SRV_H=38;
+
+function getDrinkButtons() {
+  const total = drinks.length*(BTN_W+8)-8;
+  const sx    = (W-total)/2;
+  return drinks.map((d,i)=>({ d, x:sx+i*(BTN_W+8), y:BTN_Y, w:BTN_W, h:BTN_H }));
+}
+
+function getServeBtn() {
+  return { x:W/2-SRV_W/2, y:BTN_Y-52, w:SRV_W, h:SRV_H };
+}
+
+// ── DRAW HUD ──────────────────────────────────────────────────────────────────
+function drawHUD() {
+  // Top bar
+  ctx.fillStyle=C.uiBg; ctx.fillRect(0,0,W,30);
+  ctx.fillStyle=C.woodDark; ctx.fillRect(0,30,W,3);
+
+  txt(`LVL ${levelIdx+1}/5`, 12, 21, C.warmYel, 15);
+  txt(`Served: ${served}/${need}`, W/2, 21, C.cream, 15, 'center');
+  const tc = timeLeft>10?C.cream:timeLeft>5?C.warmOra:C.red;
+  txt(`⏱ ${Math.ceil(timeLeft)}s`, W-14, 21, tc, 15, 'right');
+
+  // Timer bar
+  const tw = Math.max(0,(timeLeft/timeLim)*W);
+  ctx.fillStyle=C.red; ctx.fillRect(0,33,W,4);
+  ctx.fillStyle=timeLeft>10?C.warmYel:timeLeft>5?C.warmOra:C.red;
+  ctx.fillRect(0,33,tw,4);
+
+  // Drink buttons
+  const btns = getDrinkButtons();
+  btns.forEach(({d,x,y,w,h},i)=>{
+    const isMaking = making&&making.name===d.name;
+    const col = isMaking?C.btnH:C.btn;
+    ctx.fillStyle='rgba(0,0,0,0.4)'; roundRect(ctx,x+3,y+3,w,h,7,col,0);
+    roundRect(ctx,x,y,w,h,7,col,C.btnBorder,2);
+    drawDrinkIcon(x+w/2, y+h/2-4, d.icon, 30);
+    txt(d.name, x+w/2, y+h-6, C.cream, 11, 'center');
+    txt(String(i+1), x+5, y+14, C.gold, 12);
+
+    if (isMaking) {
+      const brewTime = d.brewTime||3;
+      const prog = Math.min(1, makeTimer/brewTime);
+      ctx.fillStyle=C.woodDark; roundRect(ctx,x+5,y+h-13,w-10,6,2,C.woodDark,0);
+      ctx.fillStyle=C.warmYel;  roundRect(ctx,x+5,y+h-13,Math.round((w-10)*prog),6,2,C.warmYel,0);
+    }
+  });
+
+  // Serve button
+  const sb = getServeBtn();
+  const ready = making && makeTimer>=(making.brewTime||3);
+  const scol  = ready?C.btnH:C.btn;
+  ctx.fillStyle='rgba(0,0,0,0.3)'; roundRect(ctx,sb.x+3,sb.y+3,sb.w,sb.h,7,scol,0);
+  roundRect(ctx,sb.x,sb.y,sb.w,sb.h,7,scol,ready?C.warmYel:C.woodDark,2);
+  txt('SERVE [S]', W/2, sb.y+sb.h/2+5, C.textL, 14, 'center');
+
+  // Message
+  if (msgTimer>0) {
+    txt(msg, W/2, BTN_Y-70, C.warmYel, 14, 'center');
+  }
+}
+
+// ── OVERLAY ───────────────────────────────────────────────────────────────────
+function drawOverlay(title, lines, btnLabel) {
+  ctx.fillStyle='rgba(20,8,2,0.78)'; ctx.fillRect(0,0,W,H);
+  const pw=480, ph=260, px2=(W-pw)/2, py2=(H-ph)/2;
+  roundRect(ctx,px2,py2,pw,ph,14,C.uiBg,C.warmYel,3);
+  txt(title, W/2, py2+50, C.warmYel, 30, 'center');
+  lines.forEach((l,i)=>txt(l, W/2, py2+95+i*26, C.cream, 14, 'center'));
+  const bw2=210, bh2=46, bx2=(W-bw2)/2, by2=py2+ph-68;
+  roundRect(ctx,bx2,by2,bw2,bh2,8,C.btnH,C.warmYel,2);
+  txt(btnLabel, W/2, by2+bh2/2+6, C.textL, 16, 'center');
+  return {x:bx2,y:by2,w:bw2,h:bh2};
+}
+
+// ── MENU ──────────────────────────────────────────────────────────────────────
+function drawMenu() {
+  ctx.drawImage(bgCanvas,0,0);
+  ctx.fillStyle='rgba(10,4,2,0.65)'; ctx.fillRect(0,0,W,H);
+  txt('☕  COZY CAT CAFE  ☕', W/2, 110, C.warmYel, 34, 'center');
+  txt('Serve pixel cats before they lose patience!', W/2, 158, C.cream, 15, 'center');
+  [
+    'Press [1-7] to brew a drink',
+    'Press [S] or click SERVE to hand it over',
+    'Serve all customers to level up  ★'
+  ].forEach((l,i)=>txt(l,W/2,192+i*24,C.grey,14,'center'));
+
+  // Preview cats
+  CAT_PALETTES.slice(0,5).forEach((p,i)=>drawCat(100+i*150, 300, p,'wait',3));
+
+  // Unlock preview
+  txt('Drinks unlock each level:', W/2, 380, C.warmOra, 13, 'center');
+  ALL_DRINKS.slice(0,5).forEach((d,i)=>{
+    drawDrinkIcon(120+i*140, 412, d.icon, 32);
+    txt(d.name, 120+i*140, 436, C.cream, 10, 'center');
+  });
+
+  const bw2=220, bh2=54, bx2=(W-bw2)/2, by2=H-110;
+  roundRect(ctx,bx2+3,by2+3,bw2,bh2,10,'rgba(0,0,0,0.3)',0);
+  roundRect(ctx,bx2,by2,bw2,bh2,10,C.btnH,C.warmYel,3);
+  txt('START CAFE  ☕', W/2, by2+bh2/2+7, C.textL, 18, 'center');
+  return {x:bx2,y:by2,w:bw2,h:bh2};
+}
+
+// ── MAIN LOOP ─────────────────────────────────────────────────────────────────
+let last=0, overlayBtn=null;
+
+function loop(ts) {
+  const dt = Math.min((ts-last)/1000, 0.05);
+  last=ts;
+
+  if (state==='menu') {
+    overlayBtn = drawMenu();
+  } else if (state==='playing') {
+    // Update
+    timeLeft -= dt;
+    msgTimer  = Math.max(0, msgTimer-dt);
+    spawnTimer+=dt;
+    if (spawnTimer>=spawnInterval){ spawnTimer=0; spawnCustomer(); }
+    customers.forEach(c=>c.update(dt));
+    if (making) {
+      makeTimer+=dt;
+      const brewTime=making.brewTime||3;
+      if (makeTimer>=brewTime && msgTimer<=0){ msg=`${making.name} ready! Press S`; msgTimer=99; }
+    }
+    updateParticles(dt);
+
+    // Check end
+    if (served>=need) {
+      state = levelIdx===LEVELS.length-1 ? 'winAll' : 'winLevel';
+    } else if (timeLeft<=0) {
+      state='fail';
+    }
+
+    // Draw
+    ctx.drawImage(bgCanvas,0,0);
+    customers.forEach(c=>c.draw());
+    drawParticles();
+    drawHUD();
+    overlayBtn=null;
+
+  } else if (state==='winLevel') {
+    ctx.drawImage(bgCanvas,0,0);
+    customers.forEach(c=>c.draw());
+    drawHUD();
+    const nextDrink = ALL_DRINKS[LEVELS[levelIdx].drinks];
+    overlayBtn=drawOverlay(
+      `LEVEL ${levelIdx+1} CLEAR! ☕`,
+      [`You served all ${need} cats — purrfect!`,
+       nextDrink ? `New drink unlocked: ${nextDrink.name}!` : 'All drinks unlocked!'],
+      `NEXT LEVEL  →`
+    );
+  } else if (state==='fail') {
+    ctx.drawImage(bgCanvas,0,0);
+    customers.forEach(c=>c.draw());
+    drawHUD();
+    overlayBtn=drawOverlay(
+      `TIME\'S UP! 🐱`,
+      [`You served ${served}/${need} cats.`,`Don't give up — try again!`],
+      'TRY AGAIN'
+    );
+  } else if (state==='winAll') {
+    ctx.drawImage(bgCanvas,0,0);
+    customers.forEach(c=>c.draw());
+    overlayBtn=drawOverlay(
+      '★ YOU WIN! ★',
+      ['The cafe is legendary!','All 5 levels complete — the cats are happy!'],
+      'PLAY AGAIN  ☕'
+    );
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// ── INPUT ─────────────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e=>{
+  if (state!=='playing') return;
+  const k = e.key.toLowerCase();
+  if (k>='1'&&k<='7') {
+    const i=parseInt(k)-1;
+    if (i<drinks.length&&!making) startMake(drinks[i]);
+  }
+  if (k==='s') serveDrink();
+  e.preventDefault();
+});
+
+canvas.addEventListener('click', e=>{
+  const rect=canvas.getBoundingClientRect();
+  const mx=(e.clientX-rect.left)/SCALE;
+  const my=(e.clientY-rect.top)/SCALE;
+
+  if (state==='menu'||state==='winLevel'||state==='fail'||state==='winAll') {
+    if (overlayBtn&&mx>=overlayBtn.x&&mx<=overlayBtn.x+overlayBtn.w&&
+        my>=overlayBtn.y&&my<=overlayBtn.y+overlayBtn.h) {
+      if (state==='menu')     { levelIdx=0; initLevel(); state='playing'; }
+      if (state==='winLevel') { levelIdx++; initLevel(); state='playing'; }
+      if (state==='fail')     { initLevel(); state='playing'; }
+      if (state==='winAll')   { levelIdx=0; initLevel(); state='menu'; }
+    }
+    return;
+  }
+
+  if (state==='playing') {
+    // Drink buttons
+    getDrinkButtons().forEach(({d,x,y,w,h})=>{
+      if (mx>=x&&mx<=x+w&&my>=y&&my<=y+h&&!making) startMake(d);
+    });
+    // Serve button
+    const sb=getServeBtn();
+    if (mx>=sb.x&&mx<=sb.x+sb.w&&my>=sb.y&&my<=sb.y+sb.h) serveDrink();
+  }
+});
+
+// ── START ─────────────────────────────────────────────────────────────────────
+initLevel();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+-->
+<!--VERSION 2.0-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>☕ Cozy Cat Cafe</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: #1a0f0a;
+  display:flex; align-items:center; justify-content:center;
+  min-height:100vh; overflow:hidden;
+  background-image: radial-gradient(ellipse at 50% 0%, #3a1a0a 0%, #1a0f0a 65%);
+}
+canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const W = 960, H = 620;
+const SCALE = Math.max(1, Math.floor(Math.min(window.innerWidth/W, window.innerHeight/H)));
+canvas.width = W; canvas.height = H;
+canvas.style.width  = W*SCALE+'px';
+canvas.style.height = H*SCALE+'px';
+
+// ─── PALETTE ─────────────────────────────────────────────────────────────────
+const P = {
+  brickA:'#7a3f22', brickB:'#6a3318', brickMortar:'#3d1e0c',
+  brickDk:'#4a2210', brickLt:'#8a4a28',
+  woodL:'#c8864a', woodM:'#a86c36', woodD:'#7a4c22', woodXD:'#4a2c10',
+  ctrTop:'#d4924e', ctrEdge:'#8a5228',
+  yel:'#f0c060', ora:'#d08040', amb:'#e09828',
+  mat:'#7aaa48', ice:'#90c0cc',
+  uBg:'#1e1008', uPan:'#2a1808', uBor:'#c8784a',
+  crm:'#f0e0b8', crmDk:'#d4c090', pch:'#e8d4a0',
+  tD:'#3a1e08', tL:'#f0e0b8', tG:'#c8a870',
+  red:'#c84838', grn:'#68a038',
+  gld:'#e0b840', wht:'#faf4e8',
+  pG:'#5a8830', pL:'#7ab040',
+  fP:'#e080c0', fY:'#f0d040',
+  cWh:'#f0ecd8', cBg:'#2a3828',
+  btn:'#5a3818', btnH:'#8a5828',
+};
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+// FIX 8 & 9: null/undefined means skip, explicit false also skips
+// Use '' as fill or stroke to mean "skip" (not 0, which is falsy!)
+function rr(x,y,w,h,r,fill,stroke,sw=1){
+  if(w<=0||h<=0)return;
+  r=Math.min(r,w/2,h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();
+  if(fill){ctx.fillStyle=fill;ctx.fill();}
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=sw;ctx.stroke();}
+}
+// FIX 8: same for background canvas helper
+function rrB(b,x,y,w,h,r,fill,stroke,sw=1){
+  if(w<=0||h<=0)return;
+  r=Math.min(r,w/2,h/2);
+  b.beginPath();
+  b.moveTo(x+r,y);b.lineTo(x+w-r,y);b.arcTo(x+w,y,x+w,y+r,r);
+  b.lineTo(x+w,y+h-r);b.arcTo(x+w,y+h,x+w-r,y+h,r);
+  b.lineTo(x+r,y+h);b.arcTo(x,y+h,x,y+h-r,r);
+  b.lineTo(x,y+r);b.arcTo(x,y,x+r,y,r);b.closePath();
+  if(fill){b.fillStyle=fill;b.fill();}
+  if(stroke){b.strokeStyle=stroke;b.lineWidth=sw;b.stroke();}
+}
+function txt(t,x,y,color,size,align='left'){
+  ctx.save();ctx.fillStyle=color;
+  ctx.font=`${size}px "Press Start 2P",monospace`;
+  ctx.textAlign=align;ctx.textBaseline='alphabetic';
+  ctx.fillText(t,x,y);ctx.restore();
+}
+function txtS(t,x,y,col,shade,size,align='left'){
+  ctx.save();
+  ctx.font=`${size}px "Press Start 2P",monospace`;
+  ctx.textAlign=align;ctx.textBaseline='alphabetic';
+  ctx.fillStyle=shade;ctx.fillText(t,x+2,y+2);
+  ctx.fillStyle=col;ctx.fillText(t,x,y);
+  ctx.restore();
+}
+
+// ─── GAME CONFIG ─────────────────────────────────────────────────────────────
+const LEVELS=[
+  {need:5,  time:30, drinks:3},
+  {need:7,  time:35, drinks:4},
+  {need:10, time:40, drinks:5},
+  {need:12, time:45, drinks:6},
+  {need:15, time:50, drinks:7},
+];
+const DRINKS=[
+  {name:'Espresso',   key:'1', icon:'esp', brew:2.5},
+  {name:'Latte',      key:'2', icon:'lat', brew:3.0},
+  {name:'Cappuccino', key:'3', icon:'cap', brew:3.0},
+  {name:'Matcha',     key:'4', icon:'mat', brew:3.5},
+  {name:'Iced Latte', key:'5', icon:'ice', brew:3.5},
+  {name:'Mocha',      key:'6', icon:'moc', brew:3.0},
+  {name:'Cold Brew',  key:'7', icon:'col', brew:2.5},
+];
+const CAT_PALS=[
+  ['#d4b890','#a88460','#6a4828'],
+  ['#909098','#686870','#404048'],
+  ['#f0d8b0','#d4b888','#a88460'],
+  ['#302018','#201408','#100c04'],
+  ['#e09850','#c07030','#804820'],
+  ['#f0d8b0','#c07840','#505068'],
+];
+const SLOTS=[75,195,320,445,568,688,808];
+// Machine x origin — steam wand tip is at MX+138, y≈382
+const MX=590;
+
+// ─── PARTICLES ───────────────────────────────────────────────────────────────
+let particles=[];
+function spawnParticles(x,y){
+  const cols=[P.yel,P.amb,P.crm,P.mat,P.ice,'#e080c0','#80d0a0','#f0f080'];
+  for(let i=0;i<14;i++) particles.push({
+    x,y,
+    vx:(Math.random()-0.5)*5.5,vy:Math.random()*-5.5-1.5,
+    life:1,col:cols[i%cols.length],sz:Math.random()*5+3,sq:i%3!==0,rot:Math.random()*6.28
+  });
+}
+function updateParticles(dt){
+  particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=9*dt;p.life-=dt*1.6;p.rot+=dt*4;});
+  particles=particles.filter(p=>p.life>0);
+}
+function drawParticles(){
+  particles.forEach(p=>{
+    ctx.globalAlpha=Math.max(0,p.life*p.life);
+    ctx.fillStyle=p.col;
+    if(p.sq){
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
+      ctx.fillRect(-p.sz/2,-p.sz/2,p.sz,p.sz);ctx.restore();
+    } else {
+      ctx.beginPath();ctx.arc(p.x,p.y,p.sz/2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  });
+}
+
+// ─── STEAM ───────────────────────────────────────────────────────────────────
+let steamPuffs=[];
+// FIX 2: this is now called explicitly on serve (not probabilistic)
+function spawnServeSteam(x,y){
+  for(let i=0;i<7;i++) steamPuffs.push({
+    x:x+(Math.random()-0.5)*12,y,
+    vx:(Math.random()-0.5)*0.5,vy:-0.9-Math.random()*0.8,
+    life:1,sz:3+Math.random()*5
+  });
+}
+function updateSteam(dt){
+  steamPuffs.forEach(s=>{s.x+=s.vx;s.y+=s.vy;s.sz+=dt*4.5;s.life-=dt*1.2;});
+  steamPuffs=steamPuffs.filter(s=>s.life>0);
+}
+function drawSteam(){
+  steamPuffs.forEach(s=>{
+    ctx.globalAlpha=s.life*0.35;ctx.fillStyle='#e8d8b8';
+    ctx.beginPath();ctx.arc(s.x,s.y,s.sz,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;
+  });
+}
+
+let machineSteam=[];
+function updateMachineSteam(dt){
+  // FIX 5: correct wand tip position — MX+138, y≈380
+  if(Math.random()<0.1) machineSteam.push({
+    x:MX+138+(Math.random()-0.5)*8, y:378,
+    vx:(Math.random()-0.5)*0.5,vy:-1.1-Math.random()*0.8,life:1,sz:2+Math.random()*3
+  });
+  machineSteam.forEach(s=>{s.x+=s.vx;s.y+=s.vy;s.sz+=dt*3.5;s.life-=dt*0.9;});
+  machineSteam=machineSteam.filter(s=>s.life>0);
+}
+function drawMachineSteam(){
+  machineSteam.forEach(s=>{
+    ctx.globalAlpha=s.life*0.28;ctx.fillStyle='#ddd0b8';
+    ctx.beginPath();ctx.arc(s.x,s.y,s.sz,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;
+  });
+}
+
+// ─── AMBIENT SPARKLES ────────────────────────────────────────────────────────
+let ambSparks=[];
+function updateSparks(dt){
+  if(Math.random()<0.05) ambSparks.push({
+    x:Math.random()*W,y:Math.random()*(H-200)+40,
+    life:1,sz:Math.random()*2+1,col:[P.yel,P.amb,P.crm,P.gld][Math.floor(Math.random()*4)]
+  });
+  ambSparks.forEach(s=>{s.life-=dt*0.9;s.y-=dt*6;});
+  ambSparks=ambSparks.filter(s=>s.life>0);
+}
+function drawSparks(){
+  ambSparks.forEach(s=>{
+    ctx.globalAlpha=Math.sin(s.life*Math.PI)*0.28;
+    ctx.fillStyle=s.col;
+    ctx.fillRect(s.x,s.y,s.sz,s.sz);
+    ctx.fillRect(s.x-s.sz,s.y+s.sz,s.sz*3,1);
+    ctx.fillRect(s.x+s.sz/2,s.y-s.sz,1,s.sz*3);
+    ctx.globalAlpha=1;
+  });
+}
+
+// ─── STATIC BACKGROUND ───────────────────────────────────────────────────────
+const bgC=document.createElement('canvas');
+bgC.width=W;bgC.height=H;
+const b=bgC.getContext('2d');
+b.imageSmoothingEnabled=false;
+
+(function buildBg(){
+  // Brick wall
+  b.fillStyle=P.brickA;b.fillRect(0,0,W,H);
+  for(let row=0;row<Math.ceil(H/20)+1;row++){
+    const off=(row%2)*30;
+    for(let col=-1;col<Math.ceil(W/60)+2;col++){
+      const bx=col*60+off,by=row*20;
+      b.fillStyle=row%3===0?P.brickB:P.brickA;b.fillRect(bx+1,by+1,55,16);
+      b.fillStyle=P.brickLt;b.fillRect(bx+2,by+1,53,2);
+      b.fillStyle=P.brickDk;b.fillRect(bx+1,by+14,55,3);
+      b.fillStyle=P.brickMortar;b.fillRect(bx,by,1,20);b.fillRect(bx,by,60,1);
+    }
+  }
+
+  // Ceiling beam
+  b.fillStyle=P.woodD;b.fillRect(0,0,W,22);
+  b.fillStyle=P.woodM;b.fillRect(0,0,W,18);
+  b.fillStyle=P.woodL;b.fillRect(0,2,W,4);
+  b.fillStyle='rgba(255,255,255,0.08)';b.fillRect(0,2,W,2);
+  b.fillStyle='rgba(0,0,0,0.18)';b.fillRect(0,18,W,4);
+  for(let nx=40;nx<W;nx+=80){
+    b.fillStyle=P.woodXD;b.fillRect(nx,8,6,6);
+    b.fillStyle='#606060';b.fillRect(nx+1,9,4,4);
+    b.fillStyle='#909090';b.fillRect(nx+2,10,2,2);
+  }
+
+  // String lights wire
+  b.strokeStyle=P.woodD;b.lineWidth=1.5;
+  b.beginPath();
+  for(let lx=0;lx<=W;lx+=8){
+    const sag=Math.sin(lx/W*Math.PI)*14;
+    lx===0?b.moveTo(lx,20):b.lineTo(lx,20+sag);
+  }
+  b.stroke();
+  // Bulbs
+  const bulbCols=['#f0e060','#e08040','#60c080','#e06060','#6080e0','#e060c0','#60d0d0','#f8c040'];
+  for(let lx=18;lx<W;lx+=32){
+    const sag=Math.sin(lx/W*Math.PI)*14,by2=26+sag;
+    const bc=bulbCols[Math.floor(lx/32)%bulbCols.length];
+    // Socket
+    b.fillStyle='rgba(0,0,0,0.4)';b.fillRect(lx-2,by2-7,4,5);
+    // Bulb
+    b.fillStyle=bc;b.beginPath();b.arc(lx,by2,4.5,0,Math.PI*2);b.fill();
+    b.fillStyle='rgba(255,255,255,0.6)';b.beginPath();b.arc(lx-1.5,by2-1.5,1.5,0,Math.PI*2);b.fill();
+    // Glow halo
+    const rgb=parseInt(bc.slice(1,3),16)+','+parseInt(bc.slice(3,5),16)+','+parseInt(bc.slice(5,7),16);
+    const hg=b.createRadialGradient(lx,by2,1,lx,by2,14);
+    hg.addColorStop(0,`rgba(${rgb},0.35)`);hg.addColorStop(1,`rgba(${rgb},0)`);
+    b.fillStyle=hg;b.beginPath();b.arc(lx,by2,14,0,Math.PI*2);b.fill();
+  }
+
+  // Pendant lamps
+  [130,310,490,670,850].forEach((lx,li)=>{
+    const rH=26+li%2*10;
+    b.strokeStyle=P.woodD;b.lineWidth=3;b.beginPath();b.moveTo(lx,18);b.lineTo(lx,rH);b.stroke();
+    b.strokeStyle=P.woodM;b.lineWidth=1;b.beginPath();b.moveTo(lx-1,18);b.lineTo(lx-1,rH);b.stroke();
+    b.fillStyle='#282834';
+    b.beginPath();b.moveTo(lx-22,rH);b.lineTo(lx+22,rH);b.lineTo(lx+14,rH+34);b.lineTo(lx-14,rH+34);b.closePath();b.fill();
+    b.fillStyle='#343444';b.fillRect(lx-24,rH-3,48,5);b.fillRect(lx-16,rH+32,32,5);
+    // Inner glow
+    const ig=b.createRadialGradient(lx,rH+32,2,lx,rH+32,20);
+    ig.addColorStop(0,'rgba(255,200,80,1)');ig.addColorStop(0.4,'rgba(240,155,50,0.7)');ig.addColorStop(1,'rgba(220,110,30,0)');
+    b.fillStyle=ig;b.beginPath();b.ellipse(lx,rH+32,22,16,0,0,Math.PI*2);b.fill();
+    // Wall cast glow
+    const wg=b.createRadialGradient(lx,rH+50,5,lx,rH+68,80);
+    wg.addColorStop(0,'rgba(240,150,40,0.22)');wg.addColorStop(1,'rgba(240,150,40,0)');
+    b.fillStyle=wg;b.fillRect(lx-85,rH,170,148);
+    // Lens flare streak
+    b.fillStyle='rgba(255,225,140,0.32)';
+    b.beginPath();b.moveTo(lx-9,rH+4);b.lineTo(lx-4,rH+4);b.lineTo(lx-9,rH+22);b.closePath();b.fill();
+  });
+
+  // Chalkboard menu
+  rrB(b,22,36,218,118,6,P.cBg,P.woodD,3);
+  b.strokeStyle=P.woodL;b.lineWidth=4;b.strokeRect(28,42,206,106);
+  b.strokeStyle='rgba(255,255,255,0.08)';b.lineWidth=2;b.strokeRect(31,45,200,100);
+  b.fillStyle=P.cWh;b.font='bold 11px "Press Start 2P",monospace';b.textAlign='center';b.fillText("TODAY'S MENU",131,64);
+  b.fillStyle='rgba(240,236,216,0.5)';b.fillRect(36,68,196,2);
+  b.font='7px "Press Start 2P",monospace';
+  [["☕ Espresso",'#f0d080'],["🥛 Latte",'#e0d8c8'],["🍵 Matcha",'#c0e0a0'],["🧊 Iced Latte",'#a8d0e0']].forEach(([item,ic],i)=>{
+    b.fillStyle=ic;b.fillText(item,131,82+i*14);
+  });
+  b.fillStyle='rgba(240,236,216,0.05)';b.fillRect(30,43,200,102);
+  b.fillStyle='rgba(255,220,80,0.45)';b.font='14px serif';b.fillText('★',45,72);b.fillText('★',210,100);
+
+  // Window
+  rrB(b,268,32,168,132,4,P.woodD,P.woodXD,3);
+  const skyG=b.createLinearGradient(272,36,272,158);
+  skyG.addColorStop(0,'#6a8ec0');skyG.addColorStop(1,'#98bce0');
+  b.fillStyle=skyG;b.fillRect(272,36,160,122);
+  // Clouds
+  b.fillStyle='rgba(255,255,255,0.85)';
+  [[295,55,28,11],[345,48,22,9],[368,60,20,9],[308,68,15,7]].forEach(([cx,cy,cw,ch])=>{
+    b.beginPath();b.ellipse(cx,cy,cw,ch,0,0,Math.PI*2);b.fill();
+    b.beginPath();b.ellipse(cx-cw*.4,cy+3,cw*.5,ch*.7,0,0,Math.PI*2);b.fill();
+    b.beginPath();b.ellipse(cx+cw*.4,cy+3,cw*.55,ch*.7,0,0,Math.PI*2);b.fill();
+  });
+  // Tree
+  b.fillStyle='#5a7830';b.fillRect(395,104,8,54);
+  b.fillStyle='#3a5818';b.beginPath();b.moveTo(399,60);b.lineTo(384,108);b.lineTo(414,108);b.closePath();b.fill();
+  b.fillStyle='#4a6828';b.beginPath();b.moveTo(399,50);b.lineTo(386,82);b.lineTo(412,82);b.closePath();b.fill();
+  b.fillStyle='#6a8840';b.beginPath();b.moveTo(399,42);b.lineTo(388,66);b.lineTo(410,66);b.closePath();b.fill();
+  // Bird — FIX 1: set strokeStyle BEFORE the b.stroke() calls
+  b.fillStyle='#e08040';b.beginPath();b.arc(420,55,4,0,Math.PI*2);b.fill();
+  b.fillStyle='#c06020';b.beginPath();b.moveTo(423,55);b.lineTo(427,54);b.lineTo(424,57);b.closePath();b.fill();
+  b.fillStyle='#201408';b.beginPath();b.arc(421,54,1,0,Math.PI*2);b.fill();
+  b.strokeStyle='#c06020';b.lineWidth=1.5; // ← FIX 1: strokeStyle SET before stroke()
+  b.beginPath();b.moveTo(418,53);b.lineTo(415,50);b.stroke();
+  b.beginPath();b.moveTo(422,52);b.lineTo(419,48);b.stroke();
+  // Window crossbars
+  b.fillStyle=P.woodM;b.fillRect(350,36,4,122);b.fillRect(272,96,160,4);
+  // Sill
+  b.fillStyle=P.woodL;b.fillRect(262,160,184,10);b.fillStyle=P.woodM;b.fillRect(262,167,184,5);
+  b.fillStyle='rgba(0,0,0,0.15)';b.fillRect(262,172,184,4);
+  // Plant on sill
+  b.fillStyle='#8a6040';b.beginPath();b.moveTo(428,160);b.lineTo(442,160);b.lineTo(440,170);b.lineTo(430,170);b.closePath();b.fill();
+  b.fillStyle='#a07848';b.fillRect(426,156,18,6);
+  b.fillStyle=P.pG;
+  b.beginPath();b.ellipse(435,148,6,12,Math.PI*0.2,0,Math.PI*2);b.fill();
+  b.beginPath();b.ellipse(431,146,5,10,Math.PI*0.8,0,Math.PI*2);b.fill();
+  b.beginPath();b.ellipse(439,150,5,9,-Math.PI*0.3,0,Math.PI*2);b.fill();
+  b.fillStyle=P.pL;b.beginPath();b.ellipse(435,147,3,7,Math.PI*0.1,0,Math.PI*2);b.fill();
+
+  // Cup shelf
+  b.fillStyle=P.woodD;b.fillRect(W-238,36,6,92);b.fillRect(W-48,36,6,92);
+  b.fillStyle=P.woodM;b.fillRect(W-242,122,206,14);
+  b.fillStyle=P.woodL;b.fillRect(W-242,122,206,5);
+  b.fillStyle=P.woodXD;b.fillRect(W-242,132,206,4);
+  b.fillStyle='rgba(0,0,0,0.2)';b.fillRect(W-242,136,206,5);
+  const cupCols=[['#f0e8d8','#d4c8a8'],['#e8d0c0','#c8b090'],['#d0e8d0','#a8c8a8'],['#d0d8f0','#a8b0d8'],['#f8e8d8','#d8c0a8']];
+  for(let i=0;i<5;i++){
+    const cx=W-228+i*46;const[cc,cs]=cupCols[i];
+    b.fillStyle='rgba(0,0,0,0.15)';b.beginPath();b.ellipse(cx+14,106,17,5,0,0,Math.PI*2);b.fill();
+    b.fillStyle=cs;b.beginPath();b.ellipse(cx+14,104,17,5,0,0,Math.PI*2);b.fill();
+    rrB(b,cx+4,82,20,24,3,cc,cs,1.5);
+    b.fillStyle='rgba(0,0,0,0.12)';b.beginPath();b.ellipse(cx+14,83,8,3,0,0,Math.PI*2);b.fill();
+    b.strokeStyle=cc;b.lineWidth=3;b.beginPath();b.arc(cx+25,91,6,Math.PI*0.3,Math.PI*1.7);b.stroke();
+    b.fillStyle='rgba(255,255,255,0.35)';b.fillRect(cx+6,82,12,2);
+    b.fillStyle=P.fP;b.font='7px serif';b.textAlign='center';b.fillText('♥',cx+14,96);
+  }
+
+  // Espresso machine at MX=590
+  b.fillStyle='rgba(0,0,0,0.35)';rrB(b,MX+4,312,148,108,8,'rgba(0,0,0,0.35)');
+  rrB(b,MX,308,148,104,8,'#282836','#40404e',2);
+  rrB(b,MX+4,312,140,52,6,'#323242');
+  b.fillStyle='rgba(255,255,255,0.04)';b.fillRect(MX+8,314,132,22);
+  // Gauges
+  [[MX+28,336,8,'#e0b840'],[MX+58,336,8,'#60c0a0']].forEach(([gx,gy,gr,gc])=>{
+    b.fillStyle='#1a1a26';b.beginPath();b.arc(gx,gy,gr+2,0,Math.PI*2);b.fill();
+    b.fillStyle=gc;b.beginPath();b.arc(gx,gy,gr,0,Math.PI*2);b.fill();
+    b.fillStyle='rgba(0,0,0,0.35)';b.beginPath();b.arc(gx-1,gy-1,gr-1,0,Math.PI*2);b.fill();
+    b.strokeStyle='#fff';b.lineWidth=1.5;
+    b.beginPath();b.moveTo(gx,gy);b.lineTo(gx+gr*0.6,gy-gr*0.4);b.stroke();
+    b.fillStyle='rgba(255,255,255,0.2)';b.beginPath();b.arc(gx-1,gy-2,gr*0.28,0,Math.PI*2);b.fill();
+  });
+  // Power button
+  b.fillStyle='#c84040';b.beginPath();b.arc(MX+90,336,7,0,Math.PI*2);b.fill();
+  b.fillStyle='#e05050';b.beginPath();b.arc(MX+89,335,5,0,Math.PI*2);b.fill();
+  b.strokeStyle='#ff8080';b.lineWidth=1.5;
+  b.beginPath();b.arc(MX+90,336,4,Math.PI*1.2,Math.PI*1.8);b.stroke();
+  b.beginPath();b.moveTo(MX+90,332);b.lineTo(MX+90,336);b.stroke();
+  // Steam wand (tip ends at ~MX+138, y≈382 — matching machine steam spawn)
+  b.strokeStyle='#4a4a5a';b.lineWidth=5;
+  b.beginPath();b.moveTo(MX+126,344);b.quadraticCurveTo(MX+142,358,MX+138,382);b.stroke();
+  b.strokeStyle='#606070';b.lineWidth=3;
+  b.beginPath();b.moveTo(MX+126,344);b.quadraticCurveTo(MX+142,358,MX+138,382);b.stroke();
+  b.fillStyle='#3a3a4a';b.beginPath();b.arc(MX+138,384,6,0,Math.PI*2);b.fill();
+  b.fillStyle='#58586a';b.beginPath();b.arc(MX+138,384,4,0,Math.PI*2);b.fill();
+  // Group heads
+  b.fillStyle='#181826';b.fillRect(MX+18,362,46,24);b.fillRect(MX+78,362,46,24);
+  b.fillStyle='#282836';
+  [MX+24,MX+38,MX+84,MX+98].forEach(px=>b.fillRect(px,382,12,12));
+  // Drip tray
+  b.fillStyle='#1a1a26';b.fillRect(MX+8,400,132,16);
+  b.fillStyle='#242432';b.fillRect(MX+12,402,124,10);
+  for(let i=0;i<10;i++){b.fillStyle='#101018';b.fillRect(MX+16+i*12,404,8,6);}
+  // Branding plate
+  rrB(b,MX+36,316,76,18,3,'#181826','#484858',1);
+  b.fillStyle='#c0a060';b.font='6px "Press Start 2P"';b.textAlign='center';b.fillText('BREW PRO',MX+74,328);
+
+  // Syrup bottles
+  [[740,360,'#6a4020','#c08040'],[768,368,'#384820','#6a8840'],[796,365,'#203040','#405868']].forEach(([bx2,by2,bc,bc2],i)=>{
+    b.fillStyle='rgba(0,0,0,0.25)';b.fillRect(bx2+3,by2+3,18,55);
+    rrB(b,bx2,by2,18,52,4,bc,P.woodXD,1);
+    rrB(b,bx2+4,by2-8,10,14,2,bc2,P.woodXD,1);
+    rrB(b,bx2+2,by2+16,14,20,2,'rgba(240,220,180,0.55)');
+    b.fillStyle=P.tD;b.font='5px monospace';b.textAlign='center';b.fillText(['SYR','MNT','VAN'][i],bx2+9,by2+30);
+    b.fillStyle='#c8a060';b.fillRect(bx2+5,by2-5,8,3);
+  });
+
+  // Cake stand
+  const sx=826;
+  b.fillStyle='rgba(0,0,0,0.18)';b.beginPath();b.ellipse(sx+2,420,38,8,0,0,Math.PI*2);b.fill();
+  b.fillStyle='#e8dcc8';b.beginPath();b.ellipse(sx,416,36,8,0,0,Math.PI*2);b.fill();
+  b.fillStyle='rgba(0,0,0,0.14)';b.beginPath();b.ellipse(sx,416,36,8,0,0,Math.PI*2,true);b.fill();
+  b.fillStyle='#e8dcc8';b.beginPath();b.ellipse(sx,415,36,7,0,0,Math.PI*2);b.fill();
+  b.fillStyle='#d0c4a8';b.fillRect(sx-3,372,6,44);
+  b.fillStyle='rgba(255,255,255,0.2)';b.fillRect(sx-1,376,2,38);
+  b.fillStyle='#e8dcc8';b.beginPath();b.ellipse(sx,373,44,10,0,0,Math.PI*2);b.fill();
+  b.fillStyle='rgba(255,255,255,0.28)';b.beginPath();b.ellipse(sx-8,369,26,5,0,0,Math.PI*2);b.fill();
+  [[sx-18,357],[sx,354],[sx+18,358]].forEach(([mx2,my2])=>{
+    b.fillStyle='#d4a870';rrB(b,mx2-8,my2+6,16,14,2,'#d4a870',P.woodD,1);
+    b.fillStyle='#c87840';b.beginPath();b.ellipse(mx2,my2+8,10,10,0,Math.PI,0);b.fill();
+    b.fillStyle='#a05828';b.beginPath();b.ellipse(mx2,my2+7,10,10,0,Math.PI+0.3,Math.PI*2-0.3);b.fill();
+    b.fillStyle=P.fP;b.beginPath();b.arc(mx2-2,my2+2,3.5,0,Math.PI*2);b.fill();
+    b.fillStyle='#c040a0';b.beginPath();b.arc(mx2-2,my2+1,2,0,Math.PI*2);b.fill();
+    b.fillStyle='rgba(255,255,255,0.3)';b.beginPath();b.arc(mx2-4,my2,1,0,Math.PI*2);b.fill();
+  });
+  b.strokeStyle='rgba(200,220,240,0.38)';b.lineWidth=2;b.beginPath();b.arc(sx,362,46,Math.PI,0);b.stroke();
+  b.fillStyle='rgba(200,220,240,0.05)';b.beginPath();b.arc(sx,362,46,Math.PI,0);b.fill();
+
+  // Counter
+  b.fillStyle='rgba(0,0,0,0.45)';b.fillRect(0,448,W,6);
+  b.fillStyle=P.woodM;b.fillRect(0,454,W,H-454);
+  for(let gy=460;gy<H;gy+=8){
+    b.strokeStyle=`rgba(0,0,0,${0.05+Math.sin(gy*0.5)*0.02})`;b.lineWidth=1;
+    b.beginPath();b.moveTo(0,gy);b.lineTo(W,gy+Math.sin(gy*0.1)*3);b.stroke();
+  }
+  b.fillStyle=P.ctrTop;b.fillRect(0,445,W,12);
+  b.fillStyle=P.woodL;b.fillRect(0,445,W,4);
+  b.fillStyle='rgba(255,255,255,0.12)';b.fillRect(0,445,W,2);
+  b.fillStyle=P.ctrEdge;b.fillRect(0,453,W,4);
+  b.fillStyle=P.woodXD;b.fillRect(0,457,W,3);
+  // FIX 8: was rrB(b,...,0,...) — replaced 0 with null/omit (no fill panels)
+  for(let px2=30;px2<W-100;px2+=120){
+    rrB(b,px2,474,98,55,5,null,P.woodD,1.5);
+    rrB(b,px2+4,478,90,47,4,null,'rgba(0,0,0,0.08)',1);
+    b.fillStyle='rgba(240,160,80,0.15)';b.font='18px serif';b.textAlign='center';b.fillText('❧',px2+49,508);
+  }
+
+  // Stool
+  b.fillStyle='rgba(0,0,0,0.25)';b.beginPath();b.ellipse(63,460,34,6,0,0,Math.PI*2);b.fill();
+  b.strokeStyle=P.woodD;b.lineWidth=5;
+  [[42,452,34,H],[84,452,92,H]].forEach(([x1,y1,x2,y2])=>{b.beginPath();b.moveTo(x1,y1);b.lineTo(x2,y2);b.stroke();});
+  b.strokeStyle=P.woodM;b.lineWidth=3;b.beginPath();b.moveTo(34,500);b.lineTo(92,500);b.stroke();
+  b.fillStyle=P.woodM;b.beginPath();b.ellipse(63,452,34,8,0,0,Math.PI*2);b.fill();
+  b.fillStyle=P.woodL;b.beginPath();b.ellipse(59,449,22,5,Math.PI*0.1,0,Math.PI*2);b.fill();
+  b.fillStyle='#c04840';b.beginPath();b.ellipse(63,450,28,7,0,0,Math.PI*2);b.fill();
+  b.fillStyle='#d85848';b.beginPath();b.ellipse(59,448,16,4,Math.PI*0.1,0,Math.PI*2);b.fill();
+  b.fillStyle='#902828';b.beginPath();b.arc(63,450,3,0,Math.PI*2);b.fill();
+  b.fillStyle='rgba(90,25,25,0.4)';
+  [[-12,0],[12,0],[0,-4],[0,4]].forEach(([ox,oy])=>{b.beginPath();b.arc(63+ox,450+oy,1.5,0,Math.PI*2);b.fill();});
+
+  // Flower vase
+  const vx=148;
+  b.fillStyle='rgba(0,0,0,0.2)';b.beginPath();b.ellipse(vx+2,464,15,4,0,0,Math.PI*2);b.fill();
+  rrB(b,vx-10,440,22,24,4,'#7090b8','#4a6888',2);
+  b.fillStyle='rgba(255,255,255,0.18)';b.fillRect(vx-6,442,6,18);
+  b.fillStyle='#507898';b.fillRect(vx-12,456,26,6);
+  b.strokeStyle=P.pG;b.lineWidth=2;
+  [[vx,438,vx-10,418],[vx,438,vx,412],[vx,438,vx+10,420]].forEach(([x1,y1,x2,y2])=>{b.beginPath();b.moveTo(x1,y1);b.lineTo(x2,y2);b.stroke();});
+  [[vx-10,414,'#f060a0'],[vx,408,'#f0d040'],[vx+10,416,'#e070b0']].forEach(([fx,fy,fc])=>{
+    for(let p=0;p<5;p++){const a=Math.PI*2*p/5;b.fillStyle=fc;b.beginPath();b.arc(fx+Math.cos(a)*5,fy+Math.sin(a)*5,4,0,Math.PI*2);b.fill();}
+    b.fillStyle='#f0e040';b.beginPath();b.arc(fx,fy,4,0,Math.PI*2);b.fill();
+    b.fillStyle='rgba(255,255,255,0.25)';b.beginPath();b.arc(fx-1,fy-1,1.5,0,Math.PI*2);b.fill();
+  });
+  b.fillStyle=P.pG;
+  b.beginPath();b.ellipse(vx-15,424,5,9,Math.PI*0.3,0,Math.PI*2);b.fill();
+  b.beginPath();b.ellipse(vx+13,422,5,8,-Math.PI*0.4,0,Math.PI*2);b.fill();
+
+  // Wall art frames
+  [[490,58,38,38,'#c08040'],[544,54,28,44,'#8060a0']].forEach(([fx,fy,fw,fh,fc])=>{
+    rrB(b,fx,fy,fw,fh,3,P.woodD,P.woodM,2);
+    rrB(b,fx+3,fy+3,fw-6,fh-6,2,fc);
+    b.fillStyle='rgba(255,255,255,0.18)';b.fillRect(fx+5,fy+5,fw-10,4);
+    b.fillStyle='rgba(0,0,0,0.18)';b.font='16px serif';b.textAlign='center';b.fillText('☕',fx+fw/2,fy+fh/2+6);
+    b.fillStyle='rgba(0,0,0,0.12)';b.fillRect(fx+fw,fy+4,4,fh);b.fillRect(fx+4,fy+fh,fw,4);
+  });
+
+  // Floor
+  b.fillStyle='#3a2210';b.fillRect(0,H-28,W,28);
+  for(let tx=0;tx<W;tx+=40){
+    b.fillStyle=tx%80===0?'#422810':'#382008';b.fillRect(tx,H-28,39,27);
+    b.strokeStyle='rgba(0,0,0,0.35)';b.lineWidth=1;b.strokeRect(tx,H-28,40,28);
+  }
+  b.fillStyle='rgba(255,255,255,0.03)';b.fillRect(0,H-28,W,3);
+})();
+
+// ─── DRINK ICONS ─────────────────────────────────────────────────────────────
+function drawDrinkIcon(cx,cy,icon,sz=32){
+  ctx.save();ctx.imageSmoothingEnabled=false;
+  const s=sz,hs=s/2;
+  if(icon==='esp'){
+    ctx.fillStyle='#d4c0a0';ctx.beginPath();ctx.ellipse(cx,cy+hs*.7,hs*.85,hs*.22,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#c0a880';ctx.beginPath();ctx.ellipse(cx,cy+hs*.65,hs*.65,hs*.14,0,0,Math.PI*2);ctx.fill();
+    rr(cx-hs*.5,cy-hs*.6,s*.5,s*.55,3,'#d4c0a0','#b0987a',1.5);
+    ctx.fillStyle='#3a1e08';ctx.fillRect(cx-hs*.42,cy-hs*.52,s*.34,s*.38);
+    ctx.fillStyle='#c89060';ctx.beginPath();ctx.ellipse(cx-hs*.25,cy-hs*.55,s*.2,s*.07,0,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#d4c0a0';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(cx+hs*.14,cy-hs*.22,s*.14,Math.PI*.3,Math.PI*1.7);ctx.stroke();
+    ctx.strokeStyle='rgba(220,200,170,0.5)';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(cx-hs*.3,cy-hs*.62);ctx.quadraticCurveTo(cx-hs*.45,cy-hs*.85,cx-hs*.25,cy-hs);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(cx-hs*.12,cy-hs*.6);ctx.quadraticCurveTo(cx-hs*.28,cy-hs*.82,cx-hs*.1,cy-hs*.96);ctx.stroke();
+  } else if(icon==='lat'){
+    rr(cx-hs*.6,cy-hs*.5,s*.7,s*.7,3,'#e0d0b0','#c0a880',1.5);
+    ctx.fillStyle='#c8986a';ctx.fillRect(cx-hs*.5,cy-hs*.35,s*.5,s*.4);
+    ctx.fillStyle='#f0e8d0';ctx.beginPath();ctx.ellipse(cx-hs*.25,cy-hs*.36,s*.24,s*.09,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#c89870';ctx.font=`${sz*.28}px serif`;ctx.textAlign='center';ctx.fillText('♥',cx-hs*.25,cy-hs*.18);
+    ctx.strokeStyle='#e0d0b0';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(cx+hs*.18,cy-hs*.1,s*.16,Math.PI*.3,Math.PI*1.7);ctx.stroke();
+    ctx.strokeStyle='rgba(220,200,170,0.5)';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(cx-hs*.3,cy-hs*.52);ctx.quadraticCurveTo(cx-hs*.45,cy-hs*.75,cx-hs*.3,cy-hs*.95);ctx.stroke();
+  } else if(icon==='cap'){
+    rr(cx-hs*.55,cy-hs*.5,s*.65,s*.65,3,'#d4c4a4','#b8a880',1.5);
+    ctx.fillStyle='#a07050';ctx.fillRect(cx-hs*.45,cy-hs*.3,s*.45,s*.35);
+    ctx.fillStyle='#f8f0e0';ctx.beginPath();ctx.ellipse(cx-hs*.22,cy-hs*.32,s*.26,s*.13,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='rgba(180,140,90,0.38)';ctx.beginPath();ctx.arc(cx-hs*.22,cy-hs*.32,s*.1,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#d4c4a4';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(cx+hs*.16,cy-hs*.08,s*.15,Math.PI*.3,Math.PI*1.7);ctx.stroke();
+    ctx.strokeStyle='rgba(220,200,170,0.5)';ctx.lineWidth=1.5;
+    [cx-hs*.28,cx-hs*.08].forEach(sx=>{ctx.beginPath();ctx.moveTo(sx,cy-hs*.48);ctx.quadraticCurveTo(sx-0.1,cy-hs*.7,sx,cy-hs*.92);ctx.stroke();});
+  } else if(icon==='mat'){
+    rr(cx-hs*.85,cy+hs*.3,s*.95,s*.2,3,'#9a7040','#6a4820',1.5);
+    rr(cx-hs*.55,cy-hs*.4,s*.6,s*.6,4,'#b0c870','#7aaa48',2);
+    ctx.fillStyle='#7aaa48';ctx.fillRect(cx-hs*.45,cy-hs*.22,s*.4,s*.35);
+    ctx.fillStyle='#d8f0a0';ctx.beginPath();ctx.ellipse(cx-hs*.25,cy-hs*.24,s*.2,s*.08,0,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#c8a060';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(cx+hs*.2,cy-hs*.38);ctx.lineTo(cx+hs*.1,cy+hs*.28);ctx.stroke();
+    for(let wi=0;wi<3;wi++){ctx.beginPath();ctx.moveTo(cx+hs*.15,cy+hs*(wi*.12-.1));ctx.lineTo(cx+hs*.32,cy+hs*(wi*.14-.15));ctx.stroke();}
+    rr(cx-hs*.72,cy-hs*.28,s*.28,s*.24,3,'#dce890','#8aaa50',1);
+    ctx.fillStyle=P.mat;ctx.beginPath();ctx.ellipse(cx-hs*.58,cy-hs*.16,s*.1,s*.05,0,0,Math.PI*2);ctx.fill();
+  } else if(icon==='ice'){
+    rr(cx-hs*.45,cy-hs*.8,s*.55,s*.95,4,'#c0d8e0','#80aab8',2);
+    ctx.fillStyle='#90c0cc';ctx.fillRect(cx-hs*.35,cy-hs*.6,s*.35,s*.65);
+    [[cx-hs*.28,cy-hs*.45],[cx-hs*.1,cy-hs*.55],[cx-hs*.2,cy-hs*.3]].forEach(([ix,iy])=>{
+      rr(ix,iy,12,12,2,'rgba(230,245,255,0.85)','#a0c8d8',1);
+      ctx.fillStyle='rgba(255,255,255,0.4)';ctx.fillRect(ix+2,iy+2,3,3);
+    });
+    ctx.strokeStyle='#e08080';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(cx+hs*.15,cy-hs*.88);ctx.lineTo(cx,cy+hs*.1);ctx.stroke();
+    ctx.fillStyle='rgba(180,210,220,0.45)';ctx.beginPath();ctx.ellipse(cx-hs*.25,cy-hs*.6,s*.18,s*.06,0,0,Math.PI*2);ctx.fill();
+  } else if(icon==='moc'){
+    rr(cx-hs*.55,cy-hs*.5,s*.65,s*.65,3,'#d4c4a4','#b8a880',1.5);
+    ctx.fillStyle='#3a2010';ctx.fillRect(cx-hs*.45,cy-hs*.3,s*.45,s*.35);
+    ctx.fillStyle='#e0c898';ctx.beginPath();ctx.ellipse(cx-hs*.22,cy-hs*.32,s*.22,s*.08,0,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#6a3810';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(cx-hs*.38,cy-hs*.3);ctx.quadraticCurveTo(cx-hs*.22,cy-hs*.18,cx-hs*.08,cy-hs*.28);ctx.stroke();
+    ctx.strokeStyle='#d4c4a4';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(cx+hs*.16,cy-hs*.08,s*.15,Math.PI*.3,Math.PI*1.7);ctx.stroke();
+    ctx.strokeStyle='rgba(220,200,170,0.5)';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(cx-hs*.25,cy-hs*.52);ctx.quadraticCurveTo(cx-hs*.42,cy-hs*.76,cx-hs*.25,cy-hs*.98);ctx.stroke();
+  } else if(icon==='col'){
+    rr(cx-hs*.48,cy-hs*.82,s*.6,s*.9,3,'#2a1a0c','#181008',1.5);
+    ctx.fillStyle='#1e1008';ctx.fillRect(cx-hs*.38,cy-hs*.64,s*.4,s*.58);
+    [[cx-hs*.3,cy-hs*.5],[cx-hs*.12,cy-hs*.58],[cx-hs*.22,cy-hs*.36]].forEach(([ix,iy])=>{
+      rr(ix,iy,10,10,2,'rgba(80,60,40,0.9)','#4a3020',1);
+      ctx.fillStyle='rgba(255,255,255,0.08)';ctx.fillRect(ix+2,iy+2,3,3);
+    });
+    ctx.strokeStyle='#d4a060';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(cx+hs*.12,cy-hs*.9);ctx.lineTo(cx-hs*.02,cy+hs*.04);ctx.stroke();
+    ctx.fillStyle='rgba(40,28,14,0.35)';ctx.beginPath();ctx.ellipse(cx-hs*.18,cy-hs*.62,s*.2,s*.07,0,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ─── PIXEL CAT ───────────────────────────────────────────────────────────────
+function drawCat(x,y,pal,mood='wait',S=3){
+  const[c1,c2,c3]=pal;
+  const r=(rx,ry,rw,rh,col)=>{ctx.fillStyle=col;ctx.fillRect(x+rx*S,y+ry*S,rw*S,rh*S);};
+
+  // Shadow
+  ctx.fillStyle='rgba(0,0,0,0.18)';ctx.beginPath();ctx.ellipse(x+7*S,y+17*S,8*S,2*S,0,0,Math.PI*2);ctx.fill();
+
+  // Tail
+  r(11,8,2,1,c1);r(12,7,1,1,c1);r(13,6,1,3,c1);r(12,5,1,1,c1);r(12,8,1,1,c2);
+
+  // Body
+  r(2,7,10,8,c1);r(3,9,8,5,c2);r(2,7,1,8,c3);r(11,7,1,8,c3);
+
+  // Head + cheeks
+  r(1,1,12,8,c1);r(2,0,10,2,c1);r(3,0,8,1,c1);r(1,4,2,3,c2);r(11,4,2,3,c2);
+  r(1,1,1,8,c3);r(12,1,1,8,c3);
+
+  // Ears outer + inner pink
+  r(1,0,3,2,c1);r(10,0,3,2,c1);r(2,0,1,1,c3);r(11,0,1,1,c3);
+  ctx.fillStyle='#e090a0';ctx.fillRect(x+2*S,y+S,S,S);ctx.fillRect(x+11*S,y+S,S,S);
+
+  // ── Eyes (mood-dependent) ──────────────────────────────────────
+  if(mood==='happy'){
+    // FIX 7: happy eyes are closed squints — DO NOT draw eye shine after
+    r(3,3,3,2,c1);r(8,3,3,2,c1);
+    r(3,4,1,1,c3);r(5,4,1,1,c3);r(4,3,1,1,c3);
+    r(8,4,1,1,c3);r(10,4,1,1,c3);r(9,3,1,1,c3);
+    // Rosy cheeks only when happy
+    ctx.fillStyle='rgba(220,110,110,0.3)';
+    ctx.beginPath();ctx.arc(x+3*S,y+6.5*S,S*1.4,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(x+11*S,y+6.5*S,S*1.4,0,Math.PI*2);ctx.fill();
+    // No shine for closed/squint happy eyes
+  } else if(mood==='sad'){
+    r(3,3,3,3,'#2a3850');r(8,3,3,3,'#2a3850');
+    r(4,4,1,1,'#4a6888');r(9,4,1,1,'#4a6888');
+    ctx.fillStyle='#90c8e8';
+    ctx.fillRect(x+4*S,y+6*S,S,S);ctx.fillRect(x+9*S,y+6*S,S,S);
+    ctx.fillRect(x+4*S,y+7*S,S,S);ctx.fillRect(x+9*S,y+7*S,S,S);
+    // Shine (sad eyes still have highlight)
+    ctx.fillStyle='white';ctx.fillRect(x+4*S,y+3*S,S,S);ctx.fillRect(x+9*S,y+3*S,S,S);
+  } else {
+    // Normal
+    r(3,3,3,3,'#f0e8d0');r(8,3,3,3,'#f0e8d0');
+    r(3,3,3,3,'#2a3850');r(8,3,3,3,'#2a3850');
+    r(4,3,2,2,'#5080a0');r(9,3,2,2,'#5080a0');
+    // FIX 7: shine drawn LAST so it's not overwritten
+    ctx.fillStyle='white';ctx.fillRect(x+4*S,y+3*S,S,S);ctx.fillRect(x+9*S,y+3*S,S,S);
+  }
+  // ────────────────────────────────────────────────────────────────
+
+  // Nose
+  r(6,6,2,1,'#e08090');
+
+  // Mouth
+  if(mood==='happy')    {r(5,7,1,1,c3);r(8,7,1,1,c3);r(6,7,2,1,'#e08090');}
+  else if(mood==='sad') {r(5,8,2,1,c3);r(7,8,2,1,c3);}
+  else                  {r(5,7,4,1,c3);}
+
+  // Whiskers
+  ctx.strokeStyle=c2;ctx.lineWidth=1;
+  [[3,6.5,-2,5.5],[3,7.5,-2,8.5],[11,6.5,16,5.5],[11,7.5,16,8.5]].forEach(([x1,y1,x2,y2])=>{
+    ctx.beginPath();ctx.moveTo(x+x1*S,y+y1*S);ctx.lineTo(x+x2*S,y+y2*S);ctx.stroke();
+  });
+
+  // Paws + toe beans
+  r(2,14,3,3,c2);r(9,14,3,3,c2);r(2,16,3,1,c1);r(9,16,3,1,c1);
+  ctx.fillStyle='#e090a0';
+  ctx.fillRect(x+2*S+1,y+15*S,S-1,S-1);ctx.fillRect(x+4*S,y+15*S,S-1,S-1);
+  ctx.fillRect(x+9*S+1,y+15*S,S-1,S-1);ctx.fillRect(x+11*S,y+15*S,S-1,S-1);
+
+  // Collar + bell
+  const cc=['#e05050','#50a0e0','#e0b040','#80c060','#a060e0','#e06090'];
+  r(2,7,10,1,cc[Math.abs(Math.floor((x/14+y/14)))%cc.length]);
+  r(6,7,2,2,P.gld);
+  ctx.fillStyle='rgba(0,0,0,0.25)';ctx.fillRect(x+6*S+1,y+8*S,S,1);
+}
+
+// ─── SPEECH BUBBLE ───────────────────────────────────────────────────────────
+function drawBubble(x,y,drinkName,timeLeft,patience){
+  const bw=128,bh=58,bx=x-18,by=y-bh-14;
+  ctx.fillStyle='rgba(0,0,0,0.28)';rr(bx+3,by+3,bw,bh,8,'rgba(0,0,0,0.28)');
+  rr(bx,by,bw,bh,8,P.pch,P.woodM,2);
+  rr(bx+3,by+3,bw-6,bh-6,6,null,'rgba(180,140,80,0.25)',1);
+  // Bubble tail
+  ctx.fillStyle=P.pch;
+  ctx.beginPath();ctx.moveTo(bx+16,by+bh);ctx.lineTo(bx+32,by+bh);ctx.lineTo(bx+14,by+bh+11);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=P.woodM;ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(bx+16,by+bh);ctx.lineTo(bx+14,by+bh+11);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(bx+32,by+bh);ctx.lineTo(bx+14,by+bh+11);ctx.stroke();
+  // Mini drink icon
+  drawDrinkIcon(bx+22,by+28,DRINKS.find(d=>d.name===drinkName)?.icon||'esp',26);
+  // Drink name
+  txt(drinkName,bx+40,by+20,P.tD,8);
+  // Patience bar
+  const barW=bw-48,bx2=bx+40,by2=by+28;
+  rr(bx2,by2,barW,9,3,P.woodD);
+  const ratio=Math.max(0,patience);
+  if(ratio>0){
+    const col=ratio>.55?P.grn:ratio>.28?P.amb:P.red;
+    rr(bx2,by2,Math.round(barW*ratio),9,3,col);
+    ctx.fillStyle='rgba(255,255,255,0.22)';ctx.fillRect(bx2,by2,Math.round(barW*ratio),4);
+  }
+  txt(`${Math.ceil(timeLeft)}s`,bx+bw-8,by+bh-10,P.tD,8,'right');
+}
+
+// ─── GAME STATE ──────────────────────────────────────────────────────────────
+let state='menu',levelIdx=0;
+let timeLeft,served,customers,spawnTimer,spawnInterval,totalSpawned;
+let making=null,makeTimer=0,msgTimer=0,msg='';
+let drinks=[],need,timeLim;
+
+function initLevel(){
+  const cfg=LEVELS[levelIdx];
+  need=cfg.need;timeLim=cfg.time;
+  drinks=DRINKS.slice(0,cfg.drinks);
+  timeLeft=timeLim;served=0;
+  // FIX 4 & 10: fresh array — old leaving/served cats are simply discarded
+  customers=[];
+  spawnTimer=1.0;spawnInterval=timeLim/(need*1.5);
+  totalSpawned=0;making=null;makeTimer=0;msg='';msgTimer=0;
+  particles=[];steamPuffs=[];
+}
+
+function freeSlot(){
+  const used=new Set(customers.filter(c=>!c.served&&!c.leaving).map(c=>c.slot));
+  const free=[...Array(Math.min(need,SLOTS.length)).keys()].filter(s=>!used.has(s));
+  return free.length?free[Math.floor(Math.random()*free.length)]:null;
+}
+
+class Customer{
+  constructor(slot,drink,lvl){
+    this.slot=slot;this.x=SLOTS[slot];this.y=296;
+    this.drink=drink;
+    this.pMax=Math.max(7,15-lvl*1.2);
+    this.patience=this.pMax;
+    this.served=false;this.leaving=false;this.mood='wait';
+    this.pal=CAT_PALS[Math.floor(Math.random()*CAT_PALS.length)];
+    this.bob=Math.random()*Math.PI*2;
+    this.alpha=0;
+    this.leaveT=0; // FIX 4: fade-out timer
+  }
+  update(dt){
+    this.alpha=Math.min(1,this.alpha+dt*3);
+    if(this.served){
+      // FIX 10: happy cats slowly fade and bob, then get removed
+      this.bob+=dt*2.5;
+      this.alpha=Math.max(0,this.alpha-dt*0.5);
+      return;
+    }
+    if(this.leaving){
+      // FIX 4: leaving cats fade out
+      this.leaveT+=dt;
+      this.alpha=Math.max(0,1-this.leaveT*1.8);
+      return;
+    }
+    this.patience-=dt;this.bob+=dt*1.6;
+    if(this.patience<=0){this.leaving=true;this.mood='sad';}
+  }
+  get done(){ return this.alpha<=0&&(this.served||this.leaving); }
+  draw(){
+    if(this.done)return;
+    ctx.globalAlpha=this.alpha;
+    const dy=this.y+Math.round(Math.sin(this.bob)*3);
+    if(!this.served&&!this.leaving){
+      const r=this.patience/this.pMax;
+      this.mood=r<0.3?'sad':'wait';
+      drawBubble(this.x,dy-5,this.drink.name,this.patience,r);
+    }
+    drawCat(this.x-22,dy,this.pal,this.mood,3);
+    ctx.globalAlpha=1;
+  }
+}
+
+function spawnCustomer(){
+  if(totalSpawned>=need)return;
+  const slot=freeSlot();if(slot===null)return;
+  customers.push(new Customer(slot,drinks[Math.floor(Math.random()*drinks.length)],levelIdx));
+  totalSpawned++;
+}
+function startMake(d){
+  if(making)return;
+  making=d;makeTimer=0;msg=`Brewing ${d.name}...`;msgTimer=d.brew;
+}
+function serveDrink(){
+  if(!making)return;
+  if(makeTimer<making.brew){msg='Not ready yet! ☕';msgTimer=1.5;return;}
+  for(const c of customers){
+    if(!c.served&&!c.leaving&&c.drink.name===making.name){
+      c.served=true;c.mood='happy';served++;
+      spawnParticles(c.x,c.y);
+      spawnServeSteam(c.x,c.y-10); // FIX 2: steam on serve
+      msg=`✓ ${making.name} served!`;msgTimer=2;
+      making=null;makeTimer=0;return;
+    }
+  }
+  msg='No one wants that right now!';msgTimer=1.5;making=null;makeTimer=0;
+}
+
+// ─── HUD ─────────────────────────────────────────────────────────────────────
+const BTN_Y=H-104,BTN_W=118,BTN_H=68;
+function getDrinkBtns(){
+  const tot=drinks.length*(BTN_W+10)-10,sx=(W-tot)/2;
+  return drinks.map((d,i)=>({d,x:Math.round(sx+i*(BTN_W+10)),y:BTN_Y,w:BTN_W,h:BTN_H}));
+}
+function getServeBtn(){return{x:W/2-64,y:BTN_Y-56,w:128,h:42};}
+
+function drawHUD(){
+  // Top status bar
+  rr(0,0,W,36,0,P.uBg,P.uBor,2);
+  ctx.fillStyle=P.amb;ctx.fillRect(0,0,W,3);
+
+  txtS(`LVL ${levelIdx+1}/5`,14,24,P.yel,'rgba(0,0,0,0.45)',9);
+  for(let s=0;s<5;s++){
+    ctx.fillStyle=s<levelIdx+1?P.gld:'rgba(255,255,255,0.1)';
+    ctx.font='12px serif';ctx.textAlign='left';ctx.fillText('★',126+s*18,26);
+  }
+  txtS(`${served}/${need} served`,W/2,24,P.crm,'rgba(0,0,0,0.45)',9,'center');
+  const tc=timeLeft>10?P.crm:timeLeft>5?P.ora:P.red;
+  txtS(`${Math.ceil(timeLeft)}s`,W-14,24,tc,'rgba(0,0,0,0.4)',9,'right');
+
+  // Timer bar — FIX 3: guard tw>1 before creating gradient
+  const tw=Math.max(0,(timeLeft/timeLim)*W);
+  ctx.fillStyle='#1a0a04';ctx.fillRect(0,36,W,7);
+  if(tw>1){
+    const bg=ctx.createLinearGradient(0,0,tw,0);
+    if(timeLeft>10)     {bg.addColorStop(0,P.grn);bg.addColorStop(1,P.amb);}
+    else if(timeLeft>5) {bg.addColorStop(0,P.amb);bg.addColorStop(1,P.ora);}
+    else                {bg.addColorStop(0,P.red);bg.addColorStop(1,'#ff6050');}
+    ctx.fillStyle=bg;ctx.fillRect(0,36,tw,7);
+    ctx.fillStyle='rgba(255,255,255,0.18)';ctx.fillRect(0,36,tw,3);
+  }
+
+  // Drink buttons
+  getDrinkBtns().forEach(({d,x,y,w,h},i)=>{
+    const isM=making&&making.name===d.name;
+    const ready=isM&&makeTimer>=d.brew;
+    ctx.fillStyle='rgba(0,0,0,0.38)';rr(x+3,y+3,w,h,8,'rgba(0,0,0,0.38)');
+    rr(x,y,w,h,8,isM?P.btnH:P.btn,isM?(ready?P.grn:P.yel):P.uBor,isM?2.5:1.5);
+    ctx.fillStyle='rgba(255,255,255,0.06)';rr(x+2,y+2,w-4,h/2-2,6,'rgba(255,255,255,0.06)');
+    drawDrinkIcon(x+w/2,y+h/2-6,d.icon,38);
+    txt(d.name,x+w/2,y+h-8,isM?P.yel:P.crm,7,'center');
+    rr(x+4,y+4,18,16,3,P.uBg,P.uBor,1);
+    txt(String(i+1),x+13,y+16,P.gld,8,'center');
+    if(isM){
+      const prog=Math.min(1,makeTimer/d.brew);
+      rr(x+6,y+h-17,w-12,7,2,P.woodXD);
+      if(prog>0){
+        rr(x+6,y+h-17,Math.round((w-12)*prog),7,2,ready?P.grn:P.yel);
+        ctx.fillStyle='rgba(255,255,255,0.28)';ctx.fillRect(x+6,y+h-17,Math.round((w-12)*prog),3);
+      }
+      if(ready){ctx.fillStyle=P.yel;ctx.font='14px serif';ctx.textAlign='center';ctx.fillText('✓',x+w-12,y+14);}
+    }
+  });
+
+  // Serve button
+  const sb=getServeBtn();
+  const ready=making&&makeTimer>=making.brew;
+  ctx.fillStyle='rgba(0,0,0,0.32)';rr(sb.x+3,sb.y+3,sb.w,sb.h,8,'rgba(0,0,0,0.32)');
+  rr(sb.x,sb.y,sb.w,sb.h,8,ready?'#4a7820':P.btn,ready?P.grn:P.uBor,ready?2.5:1.5);
+  if(ready){ctx.fillStyle='rgba(255,255,255,0.07)';rr(sb.x+2,sb.y+2,sb.w-4,sb.h/2,6,'rgba(255,255,255,0.07)');}
+  txtS('SERVE  [S]',W/2,sb.y+sb.h/2+5,ready?P.wht:P.tG,'rgba(0,0,0,0.4)',9,'center');
+
+  // Message toast
+  if(msgTimer>0&&msg){
+    const mw=Math.min(W-40,msg.length*9+36),mx2=(W-mw)/2;
+    rr(mx2,BTN_Y-86,mw,26,6,'rgba(0,0,0,0.58)',P.uBor,1);
+    txtS(msg,W/2,BTN_Y-67,P.yel,'rgba(0,0,0,0.5)',8,'center');
+  }
+}
+
+// ─── OVERLAY ─────────────────────────────────────────────────────────────────
+function drawOverlay(title,lines,btnTxt){
+  ctx.fillStyle='rgba(10,5,2,0.8)';ctx.fillRect(0,0,W,H);
+  const pw=520,ph=290,px2=(W-pw)/2,py2=(H-ph)/2;
+  ctx.fillStyle='rgba(0,0,0,0.45)';rr(px2+4,py2+4,pw,ph,14,'rgba(0,0,0,0.45)');
+  rr(px2,py2,pw,ph,14,P.uPan,P.uBor,3);
+  rr(px2+5,py2+5,pw-10,ph-10,12,null,P.gld,1);
+  ctx.fillStyle=P.uBor;ctx.fillRect(px2,py2+44,pw,2);
+  ctx.fillStyle=P.amb;ctx.fillRect(px2,py2,pw,4);
+  txtS(title,W/2,py2+36,P.yel,'rgba(0,0,0,0.5)',12,'center');
+  lines.forEach((l,i)=>txtS(l,W/2,py2+68+i*28,P.crm,'rgba(0,0,0,0.4)',8,'center'));
+  drawCat(px2+18,py2+ph-90,CAT_PALS[0],'happy',2);
+  drawCat(px2+pw-62,py2+ph-90,CAT_PALS[2],'happy',2);
+  const bw2=240,bh2=50,bx2=(W-bw2)/2,by2=py2+ph-68;
+  ctx.fillStyle='rgba(0,0,0,0.3)';rr(bx2+3,by2+3,bw2,bh2,10,'rgba(0,0,0,0.3)');
+  rr(bx2,by2,bw2,bh2,10,P.btnH,P.yel,2.5);
+  ctx.fillStyle='rgba(255,255,255,0.07)';rr(bx2+2,by2+2,bw2-4,bh2/2,8,'rgba(255,255,255,0.07)');
+  txtS(btnTxt,W/2,by2+bh2/2+6,P.wht,'rgba(0,0,0,0.4)',9,'center');
+  return{x:bx2,y:by2,w:bw2,h:bh2};
+}
+
+// ─── MENU ────────────────────────────────────────────────────────────────────
+function drawMenu(){
+  ctx.drawImage(bgC,0,0);
+  ctx.fillStyle='rgba(8,4,2,0.58)';ctx.fillRect(0,0,W,H);
+  const tw2=600,tx2=(W-tw2)/2;
+  ctx.fillStyle='rgba(0,0,0,0.45)';rr(tx2+4,36,tw2,118,14,'rgba(0,0,0,0.45)');
+  rr(tx2,32,tw2,114,14,P.uPan,P.uBor,3);
+  rr(tx2+4,36,tw2-8,108,12,null,P.gld,1);
+  ctx.fillStyle=P.amb;ctx.fillRect(tx2,32,tw2,4);
+  txtS('☕ COZY CAT CAFE ☕',W/2,80,P.yel,'rgba(0,0,0,0.55)',14,'center');
+  txtS('serve the cats their drinks!',W/2,106,P.crm,'rgba(0,0,0,0.4)',8,'center');
+  txtS('♥  lofi pixel cafe  ♥',W/2,126,P.tG,'rgba(0,0,0,0.3)',7,'center');
+  CAT_PALS.slice(0,6).forEach((p,i)=>{
+    drawCat(54+i*148,200,p,'wait',3);
+    drawDrinkIcon(94+i*148,260,DRINKS[i%DRINKS.length].icon,28);
+  });
+  const iw=540,ix2=(W-iw)/2;
+  ctx.fillStyle='rgba(0,0,0,0.4)';rr(ix2+3,300,iw,106,10,'rgba(0,0,0,0.4)');
+  rr(ix2,297,iw,104,10,P.uPan,P.uBor,2);
+  rr(ix2+3,300,iw-6,98,8,null,P.gld,1);
+  [['[1-7]','Brew a drink'],['  [S]','Serve a ready drink'],['   ★','Serve ALL cats to level up']].forEach(([k,v],i)=>{
+    rr(ix2+16,314+i*28,38,20,4,P.btnH,P.uBor,1);
+    txt(k,ix2+35,327+i*28,P.gld,7,'center');
+    txt(v,ix2+64,327+i*28,P.crm,7);
+  });
+  const bw2=280,bh2=58,bx2=(W-bw2)/2,by2=H-112;
+  ctx.fillStyle='rgba(0,0,0,0.38)';rr(bx2+4,by2+4,bw2,bh2,12,'rgba(0,0,0,0.38)');
+  rr(bx2,by2,bw2,bh2,12,'#4a7828',P.grn,3);
+  ctx.fillStyle='rgba(255,255,255,0.09)';rr(bx2+2,by2+2,bw2-4,bh2/2,10,'rgba(255,255,255,0.09)');
+  txtS('START CAFE  ☕',W/2,by2+bh2/2+8,P.wht,'rgba(0,0,0,0.4)',10,'center');
+  return{x:bx2,y:by2,w:bw2,h:bh2};
+}
+
+// ─── MAIN LOOP ───────────────────────────────────────────────────────────────
+let last=0,overlayBtn=null;
+function loop(ts){
+  const dt=Math.min((ts-last)/1000,0.05);last=ts;
+
+  if(state==='menu'){
+    updateSparks(dt);updateMachineSteam(dt);
+    overlayBtn=drawMenu();
+    drawMachineSteam();drawSparks();
+
+  } else if(state==='playing'){
+    timeLeft-=dt;msgTimer=Math.max(0,msgTimer-dt);
+    spawnTimer+=dt;
+    if(spawnTimer>=spawnInterval){spawnTimer=0;spawnCustomer();}
+    customers.forEach(c=>c.update(dt));
+    // FIX 4 & 10: prune done customers (served/faded or left/faded)
+    customers=customers.filter(c=>!c.done);
+    if(making){
+      makeTimer+=dt;
+      if(makeTimer>=making.brew&&msgTimer<=0){msg=`${making.name} ready!  →  press S`;msgTimer=99;}
+    }
+    updateParticles(dt);updateSteam(dt);updateMachineSteam(dt);updateSparks(dt);
+    if(served>=need) state=levelIdx===LEVELS.length-1?'winAll':'winLevel';
+    else if(timeLeft<=0) state='fail';
+
+    ctx.drawImage(bgC,0,0);
+    drawMachineSteam();
+    customers.forEach(c=>c.draw());
+    drawSteam();drawParticles();drawSparks();drawHUD();
+    overlayBtn=null;
+
+  } else {
+    updateMachineSteam(dt);updateSparks(dt);
+    ctx.drawImage(bgC,0,0);
+    customers.forEach(c=>c.draw());
+    drawMachineSteam();drawSparks();
+
+    if(state==='winLevel'){
+      // FIX 6: guard against out-of-bounds — LEVELS[4].drinks=7 is past DRINKS array
+      const nextDrinkIdx=LEVELS[levelIdx].drinks;
+      const nd=nextDrinkIdx<DRINKS.length?DRINKS[nextDrinkIdx]:null;
+      overlayBtn=drawOverlay(
+        `LEVEL ${levelIdx+1} CLEAR!`,
+        [`You served all ${need} cats!`,
+         nd?`NEW DRINK UNLOCKED: ${nd.name}!`:'All drinks unlocked!',
+         `Ready for Level ${levelIdx+2}?`],
+        'NEXT LEVEL  →');
+    } else if(state==='fail'){
+      overlayBtn=drawOverlay('TIME\'S UP!',
+        [`You served ${served} out of ${need} cats.`,
+         'The cats are getting impatient...','Give it another go!'],
+        'TRY AGAIN  ↺');
+    } else if(state==='winAll'){
+      overlayBtn=drawOverlay('YOU WIN!  ★',
+        ['The cafe is legendary!','All 5 levels complete!','Every cat is happy  ♥'],
+        'PLAY AGAIN  ☕');
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+// ─── INPUT ───────────────────────────────────────────────────────────────────
+document.addEventListener('keydown',e=>{
+  if(state!=='playing')return;
+  const k=e.key;
+  if(k>='1'&&k<='7'){const i=parseInt(k)-1;if(i<drinks.length&&!making)startMake(drinks[i]);}
+  if(k.toLowerCase()==='s')serveDrink();
+  e.preventDefault();
+});
+canvas.addEventListener('click',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const mx=(e.clientX-rect.left)/SCALE,my=(e.clientY-rect.top)/SCALE;
+  if(state!=='playing'){
+    if(overlayBtn&&mx>=overlayBtn.x&&mx<=overlayBtn.x+overlayBtn.w&&my>=overlayBtn.y&&my<=overlayBtn.y+overlayBtn.h){
+      if(state==='menu')       {levelIdx=0;initLevel();state='playing';}
+      else if(state==='winLevel') {levelIdx++;initLevel();state='playing';}
+      else if(state==='fail')     {initLevel();state='playing';}
+      else if(state==='winAll')   {levelIdx=0;initLevel();state='menu';}
+    }
+    return;
+  }
+  getDrinkBtns().forEach(({d,x,y,w,h})=>{if(mx>=x&&mx<=x+w&&my>=y&&my<=y+h&&!making)startMake(d);});
+  const sb=getServeBtn();if(mx>=sb.x&&mx<=sb.x+sb.w&&my>=sb.y&&my<=sb.y+sb.h)serveDrink();
+});
+
+initLevel();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
